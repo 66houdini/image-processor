@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Real-Time Image Processing Pipeline - Sequence Diagrams</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+    <script>
+      mermaid.initialize({ startOnLoad: true, theme: "default" });
+    </script>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+        margin: 0;
+        padding: 2rem;
+        background: #f7f7f9;
+        color: #222;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      section {
+        background: #fff;
+        border-radius: 12px;
+        padding: 1.5rem;
+        margin-bottom: 2rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+      }
+      .mermaid {
+        margin-top: 1rem;
+      }
+      code {
+        background: #eef2ff;
+        padding: 0.2rem 0.4rem;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Real-Time Image Processing Pipeline</h1>
+    <p>
+      Sequence diagrams illustrating gRPC-based microservice communication with
+      async processing. Stack: <code>Python</code>, <code>FastAPI</code>, <code>gRPC</code>, 
+      <code>Protobuf</code>, <code>Redis</code>, <code>Pillow</code>
+    </p>
+
+    <section>
+      <h2>0.1 System Architecture Overview</h2>
+      <div class="mermaid">
+flowchart LR
+    User[User Browser]
+    FastAPI[FastAPI REST API]
+    GRPCClient[gRPC Client]
+    GRPCServer[gRPC Server]
+    ImageProc[Image Processor]
+    Redis[(Redis Cache)]
+    FileStore[(File Storage)]
+    
+    User -->|POST /upload| FastAPI
+    FastAPI -->|Generate Job ID| Redis
+    FastAPI --> GRPCClient
+    GRPCClient -->|Binary Stream| GRPCServer
+    GRPCServer --> ImageProc
+    ImageProc -->|Save Result| FileStore
+    ImageProc -->|Update Status| Redis
+    User -->|GET /status| FastAPI
+    FastAPI -->|Check Status| Redis
+      </div>
+    </section>
+
+    <section>
+      <h2>1.0 Complete Image Upload and Processing Flow</h2>
+      <p>
+        The end-to-end flow from user upload to processed image retrieval. 
+        <code>Service A</code> immediately returns a Job ID while <code>Service B</code> 
+        processes the image asynchronously.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User as User
+    participant Gateway as Service A
+    participant Redis as Redis
+    participant Worker as Service B
+    participant Storage as File Storage
+
+    User->>Gateway: POST /upload image file
+    Gateway->>Gateway: Validate file type and size
+    Gateway->>Gateway: Generate unique Job ID
+    Gateway->>Redis: SET job status PENDING
+    Redis-->>Gateway: OK
+    Gateway-->>User: 202 Accepted with job_id
+
+    Note over Gateway,Worker: Async gRPC streaming begins
+
+    Gateway->>Worker: ProcessImage RPC with ImageChunks
+    activate Worker
+    Worker->>Redis: SET job status PROCESSING
+    Worker->>Worker: Receive image chunks
+    Worker->>Worker: Reassemble image from stream
+    Worker->>Worker: Resize image to max 1920px
+    Worker->>Worker: Convert to grayscale
+    Worker->>Worker: Compress JPEG quality 85
+    Worker->>Storage: Save processed image
+    Storage-->>Worker: file path
+    Worker->>Redis: SET job status COMPLETED with result_url
+    Worker-->>Gateway: ProcessResponse success
+    deactivate Worker
+      </div>
+    </section>
+
+    <section>
+      <h2>1.1 gRPC Streaming Large File Transfer</h2>
+      <p>
+        Detailed view of how large image files are streamed via gRPC using
+        chunked transfer. This avoids loading the entire file into memory.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Gateway as Service A
+    participant Worker as Service B
+
+    Gateway->>Gateway: Open file stream
+    Gateway->>Worker: Start ProcessImage RPC
+
+    loop For each 64KB chunk
+        Gateway->>Worker: Send ImageChunk with data
+        Worker->>Worker: Append to buffer
+    end
+
+    Gateway->>Worker: Send final ImageChunk
+    Worker->>Worker: Finalize image buffer
+    Worker->>Worker: Validate complete image
+    Worker-->>Gateway: Acknowledgement received
+
+    Note over Worker: Begin processing pipeline
+
+    Worker-->>Gateway: ProcessResponse with result_url
+      </div>
+    </section>
+
+    <section>
+      <h2>1.2 Protobuf Message Definitions</h2>
+      <p>
+        Visual representation of the <code>.proto</code> contract between services.
+      </p>
+      <div class="mermaid">
+classDiagram
+    class ImageChunk {
+        bytes data
+        int32 chunk_index
+        int32 total_chunks
+        string job_id
+        string filename
+        string mime_type
+        bool is_last
+    }
+
+    class ImageOptions {
+        int32 max_width
+        int32 max_height
+        bool grayscale
+        int32 quality
+        string output_format
+    }
+
+    class ProcessResponse {
+        bool success
+        string job_id
+        string result_url
+        string error_message
+        int64 processing_time_ms
+    }
+
+    class JobStatus {
+        string job_id
+        string status
+        string result_url
+        string error_message
+        int64 created_at
+        int64 updated_at
+    }
+      </div>
+    </section>
+
+    <section>
+      <h2>2.0 Client Polling for Job Status</h2>
+      <p>
+        After receiving a Job ID, the client polls the status endpoint to check
+        if processing is complete.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User as User
+    participant Gateway as Service A
+    participant Redis as Redis
+
+    User->>Gateway: GET /jobs/job_id
+    Gateway->>Redis: GET job data
+    Redis-->>Gateway: status PROCESSING progress 45
+    Gateway-->>User: 200 OK status PROCESSING
+
+    Note over User: Wait 2 seconds
+
+    User->>Gateway: GET /jobs/job_id
+    Gateway->>Redis: GET job data
+    Redis-->>Gateway: status PROCESSING progress 80
+    Gateway-->>User: 200 OK status PROCESSING
+
+    Note over User: Wait 2 seconds
+
+    User->>Gateway: GET /jobs/job_id
+    Gateway->>Redis: GET job data
+    Redis-->>Gateway: status COMPLETED with result_url
+    Gateway-->>User: 200 OK status COMPLETED
+
+    User->>Gateway: GET /results/filename
+    Gateway-->>User: 200 OK processed image binary
+      </div>
+    </section>
+
+    <section>
+      <h2>2.1 Job Status State Machine</h2>
+      <p>
+        The possible states a job can be in throughout its lifecycle.
+      </p>
+      <div class="mermaid">
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PROCESSING
+    PROCESSING --> COMPLETED
+    PROCESSING --> FAILED
+    COMPLETED --> [*]
+    FAILED --> [*]
+      </div>
+    </section>
+
+    <section>
+      <h2>3.0 Service B Image Processing Pipeline</h2>
+      <p>
+        Internal workflow within the Worker service showing the image
+        transformation steps using the <code>Pillow</code> library.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Handler as gRPC Handler
+    participant Buffer as Image Buffer
+    participant Pillow as Pillow
+    participant Storage as File Storage
+    participant Redis as Redis
+
+    Handler->>Buffer: Collect all chunks
+    Buffer->>Pillow: Load image from bytes
+    Pillow->>Pillow: Validate image format
+
+    Note over Pillow: Transformation Pipeline
+
+    Pillow->>Pillow: Calculate resize dimensions
+    Pillow->>Pillow: Apply resize with LANCZOS
+    Pillow->>Pillow: Convert to grayscale
+    Pillow->>Pillow: Compress with quality 85
+
+    Pillow->>Storage: Save processed image
+    Storage-->>Pillow: filepath
+
+    Pillow->>Redis: Update job status COMPLETED
+    Redis-->>Handler: OK
+
+    Handler-->>Handler: Return ProcessResponse
+      </div>
+    </section>
+
+    <section>
+      <h2>3.1 Error Handling Flow</h2>
+      <p>
+        How the system handles failures gracefully.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant User as User
+    participant Gateway as Service A
+    participant Worker as Service B
+    participant Redis as Redis
+
+    User->>Gateway: POST /upload corrupt image
+    Gateway->>Gateway: Generate Job ID
+    Gateway->>Redis: SET job status PENDING
+    Gateway-->>User: 202 Accepted with job_id
+
+    Gateway->>Worker: ProcessImage RPC
+    Worker->>Worker: Attempt to decode image
+    Worker->>Worker: Error UnidentifiedImageError
+
+    Worker->>Redis: SET job status FAILED with error
+    Worker-->>Gateway: ProcessResponse failed
+
+    Note over User: Later polling
+
+    User->>Gateway: GET /jobs/job_id
+    Gateway->>Redis: GET job data
+    Redis-->>Gateway: status FAILED with error message
+    Gateway-->>User: 200 OK status FAILED
+      </div>
+    </section>
+
+    <section>
+      <h2>4.0 Redis Data Structures</h2>
+      <p>
+        The Redis keys and data structures used to track job state.
+      </p>
+      <div class="mermaid">
+erDiagram
+    JOB_HASH {
+        string job_id PK
+        string status
+        string original_filename
+        string mime_type
+        int file_size
+        string result_url
+        string error_message
+        int progress
+        timestamp created_at
+        timestamp updated_at
+        int processing_time_ms
+    }
+
+    JOB_QUEUE {
+        string key
+        string type
+        string values
+    }
+
+    JOB_HASH ||--o| JOB_QUEUE : queued_in
+      </div>
+    </section>
+
+    <section>
+      <h2>5.0 Service Startup and Health Checks</h2>
+      <p>
+        How both services initialize and verify their dependencies.
+      </p>
+      <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Docker as Docker Compose
+    participant Redis as Redis
+    participant Worker as Service B
+    participant Gateway as Service A
+
+    Docker->>Redis: Start redis container
+    Redis-->>Docker: Ready on port 6379
+
+    Docker->>Worker: Start python worker
+    Worker->>Redis: PING
+    Redis-->>Worker: PONG
+    Worker->>Worker: Load Protobuf definitions
+    Worker->>Worker: Start gRPC server on 50051
+    Worker-->>Docker: Healthy
+
+    Docker->>Gateway: Start uvicorn
+    Gateway->>Redis: PING
+    Redis-->>Gateway: PONG
+    Gateway->>Worker: gRPC health check
+    Worker-->>Gateway: SERVING
+    Gateway->>Gateway: Start FastAPI on 8000
+    Gateway-->>Docker: Healthy
+
+    Note over Docker: All services ready
+      </div>
+    </section>
+
+    <section>
+      <h2>5.1 Docker Compose Service Dependencies</h2>
+      <p>
+        Visual representation of the <code>docker-compose.yml</code> service graph.
+      </p>
+      <div class="mermaid">
+flowchart TB
+    Client([External Client])
+    Redis[(Redis 6379)]
+    Worker[Service B gRPC 50051]
+    Gateway[Service A REST 8000]
+    Results[(Results Volume)]
+
+    Client -->|HTTP 8000| Gateway
+    Gateway -->|gRPC 50051| Worker
+    Gateway -->|TCP 6379| Redis
+    Worker -->|TCP 6379| Redis
+    Worker -->|Mount| Results
+    Gateway -->|Mount| Results
+      </div>
+    </section>
+
+    <section>
+      <h2>6.0 API Endpoints Summary</h2>
+      <p>All REST endpoints exposed by <code>Service A</code>.</p>
+      <div class="mermaid">
+flowchart LR
+    POST_UPLOAD[POST /upload]
+    GET_JOB[GET /jobs/id]
+    GET_RESULT[GET /results/file]
+    GET_HEALTH[GET /health]
+
+    R202[202 Accepted]
+    R200_STATUS[200 OK Status]
+    R200_FILE[200 OK Binary]
+    R200_HEALTH[200 OK Healthy]
+    R404[404 Not Found]
+
+    POST_UPLOAD --> R202
+    GET_JOB --> R200_STATUS
+    GET_JOB --> R404
+    GET_RESULT --> R200_FILE
+    GET_RESULT --> R404
+    GET_HEALTH --> R200_HEALTH
+      </div>
+    </section>
+
+  </body>
+</html>
