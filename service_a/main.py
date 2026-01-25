@@ -10,7 +10,8 @@ Public-facing REST API that:
 """
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 import uuid
 import os
@@ -44,6 +45,9 @@ grpc_client = None
 
 # Results directory (where processed images are saved)
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "results")
+
+# Static files directory (for web UI)
+STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
 
 @app.on_event("startup")
@@ -92,6 +96,19 @@ async def health_check():
         "status": "healthy",
         "worker": worker_status
     }
+
+
+@app.get("/", response_class=HTMLResponse)
+async def serve_ui():
+    """
+    Serve the web UI.
+    This makes the demo easy to use - just open http://localhost:8000
+    """
+    html_path = os.path.join(STATIC_DIR, "index.html")
+    if os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse(content="<h1>UI not found</h1>", status_code=404)
 
 
 @app.post("/upload")

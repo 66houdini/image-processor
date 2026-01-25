@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the application code
 COPY generated/ ./generated/
 COPY service_a/ ./service_a/
+COPY static/ ./static/
 
 # Create results directory
 RUN mkdir -p /app/results

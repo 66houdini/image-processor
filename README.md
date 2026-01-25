@@ -1,143 +1,112 @@
-# Real-Time Image Processing Pipeline
+# Image Processing Pipeline
 
-A microservice system demonstrating **gRPC streaming**, **Protobuf contracts**, **async job processing**, and **Redis status tracking**.
+A microservice demo using gRPC, Protobuf, FastAPI, Redis, and Docker.
 
-## 🏗️ Architecture
+Upload an image → get a grayscale version back.
 
-```
-┌─────────────────┐     gRPC (binary)     ┌─────────────────┐
-│   Service A     │ ──────────────────►   │   Service B     │
-│   (Gateway)     │                       │   (Worker)      │
-│   FastAPI :8000 │                       │   gRPC :50051   │
-└────────┬────────┘                       └────────┬────────┘
-         │                                         │
-         │           ┌─────────────┐               │
-         └──────────►│    Redis    │◄──────────────┘
-                     │   :6379     │
-                     └─────────────┘
-```
+## Quick Start
 
-## 🚀 Quick Start
-
-### Option 1: Docker Compose (Recommended)
 ```bash
-# Build and start all services
 docker-compose up --build
-
-# In another terminal, test the API
-curl http://localhost:8000/health
 ```
 
-### Option 2: Run Locally (Development)
-```bash
-# Terminal 1: Start Redis
-docker run -d -p 6379:6379 redis:alpine
+Then open http://localhost:8000
 
-# Terminal 2: Start Worker (Service B)
-cd service_b
-python main.py
+## Architecture
 
-# Terminal 3: Start Gateway (Service A)
-cd service_a
-uvicorn main:app --reload --port 8000
+```
+Client → Gateway (FastAPI) → Worker (gRPC) → Redis
+              ↑                    ↓
+              └── /results ←──────┘
 ```
 
-## 📡 API Endpoints
+- **Gateway**: REST API, serves web UI, forwards to worker
+- **Worker**: Receives image via gRPC streaming, processes with Pillow
+- **Redis**: Tracks job status (PENDING → PROCESSING → COMPLETED)
+
+## API
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/health` | Health check (also checks worker status) |
-| POST | `/upload` | Upload image → returns Job ID immediately |
-| GET | `/jobs/{job_id}` | Poll job status (PENDING → PROCESSING → COMPLETED) |
-| GET | `/results/{filename}` | Download processed image |
+| GET | `/` | Web UI |
+| GET | `/health` | Health check |
+| POST | `/upload` | Upload image, returns job ID |
+| GET | `/jobs/{id}` | Get job status |
+| GET | `/results/{file}` | Download processed image |
 
-## 🧪 Test the Pipeline
+## Example
 
-### 1. Upload an image
-```bash
-curl -X POST -F "file=@your_image.jpg" http://localhost:8000/upload
+```python
+import requests
+
+# Upload
+r = requests.post('http://localhost:8000/upload', 
+    files={'file': ('photo.jpg', open('photo.jpg', 'rb'), 'image/jpeg')})
+job_id = r.json()['job_id']
+
+# Check status
+r = requests.get(f'http://localhost:8000/jobs/{job_id}')
+print(r.json())
+# {'status': 'COMPLETED', 'result_url': '/results/xxx.jpg', ...}
+
+# Download
+r = requests.get(f'http://localhost:8000/results/{job_id}.jpg')
+open('processed.jpg', 'wb').write(r.content)
 ```
 
-Response:
-```json
-{
-  "job_id": "abc123-...",
-  "status": "PENDING",
-  "message": "Image uploaded successfully. Poll /jobs/{job_id} for status."
-}
-```
-
-### 2. Check status
-```bash
-curl http://localhost:8000/jobs/abc123-...
-```
-
-Response when processing:
-```json
-{"job_id": "abc123-...", "status": "PROCESSING", "updated_at": "1705962000"}
-```
-
-Response when done:
-```json
-{"job_id": "abc123-...", "status": "COMPLETED", "result_url": "/results/abc123-....jpg"}
-```
-
-### 3. Download result
-```bash
-curl http://localhost:8000/results/abc123-....jpg -o processed.jpg
-```
-
-## 🛠️ Tech Stack
-
-| Technology | Purpose |
-|------------|---------|
-| **FastAPI** | REST API Gateway |
-| **gRPC** | High-performance inter-service communication |
-| **Protobuf** | Binary serialization / API contracts |
-| **Redis** | Job status tracking |
-| **Pillow** | Image processing |
-| **Docker** | Containerization |
-
-## 📁 Project Structure
+## Project Structure
 
 ```
-image-processor/
-├── protos/
-│   └── image_service.proto      # gRPC contract definition
-├── generated/                    # Auto-generated gRPC code
-├── service_a/                    # FastAPI Gateway
-│   ├── main.py
-│   ├── grpc_client.py
-│   └── redis_client.py
-├── service_b/                    # gRPC Worker
-│   ├── main.py
-│   ├── image_processor.py
-│   └── redis_client.py
-├── results/                      # Processed images
+├── protos/                 # gRPC contract
+├── generated/              # Auto-generated code
+├── service_a/              # Gateway (FastAPI)
+├── service_b/              # Worker (gRPC + Pillow)
+├── static/                 # Web UI
+├── results/                # Processed images
+├── docs/                   # Documentation
+│   └── walkthrough.md      # Technical deep-dive
 ├── docker-compose.yml
-├── Dockerfile.gateway
-├── Dockerfile.worker
 └── requirements.txt
 ```
 
-## 📚 Key Concepts Learned
+## Documentation
 
-### gRPC Streaming
-- **Client-side streaming**: Client sends multiple chunks, server returns one response
-- Binary protocol = 10x smaller than JSON for image data
-- HTTP/2 multiplexing for efficient connections
+See [docs/walkthrough.md](docs/walkthrough.md) for a detailed technical explanation of:
+- Architecture decisions
+- Request flow diagrams
+- gRPC streaming implementation
+- Redis data structures
+- Protobuf contract design
 
-### Protobuf
-- Strict typing prevents runtime errors
-- Generated code ensures client/server compatibility
-- Language agnostic (same proto → Python, Go, Java, etc.)
+## Tech Stack
 
-### Async Processing
-- User gets immediate response (202 Accepted)
-- Heavy work happens in background
-- Client polls for result
+- **FastAPI** - REST API
+- **gRPC** - Inter-service communication
+- **Protobuf** - Binary serialization
+- **Redis** - Job status storage
+- **Pillow** - Image processing
+- **Docker** - Containerization
 
-### Redis Hashes
-- `HSET` stores key-value pairs per job
-- Atomic updates to individual fields
-- Auto-expiry for cleanup (24 hours)
+## Development
+
+Run locally without Docker:
+
+```bash
+# Terminal 1: Redis
+docker run -p 6379:6379 redis:alpine
+
+# Terminal 2: Worker
+cd service_b && python main.py
+
+# Terminal 3: Gateway
+cd service_a && uvicorn main:app --reload
+```
+
+Regenerate gRPC code after changing `.proto`:
+
+```bash
+python -m grpc_tools.protoc -I./protos \
+    --python_out=./generated \
+    --grpc_python_out=./generated \
+    ./protos/image_service.proto
+```
