@@ -1,0 +1,31 @@
+# Git ignore
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.env
+.venv
+env/
+venv/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Results (generated images)
+results/*.jpg
+results/*.jpeg
+results/*.png
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db

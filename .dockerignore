@@ -1,0 +1,18 @@
+# Docker ignore - don't copy these into containers
+__pycache__/
+*.py[cod]
+*$py.class
+.git/
+.gitignore
+.env
+.venv
+env/
+venv/
+results/*.jpg
+results/*.jpeg
+results/*.png
+docs/
+*.md
+!README.md
+.idea/
+.vscode/

@@ -1,0 +1,73 @@
+# Docker Compose for Image Processing Pipeline
+# ---------------------------------------------
+# This brings up all services with one command: docker-compose up
+#
+# Services:
+#   - redis: In-memory cache for job status
+#   - worker: Service B (gRPC server, image processing)
+#   - gateway: Service A (FastAPI REST API)
+
+services:
+  # ==========================================================================
+  # REDIS - Job Status Storage
+  # ==========================================================================
+  redis:
+    image: redis:alpine
+    container_name: image-processor-redis
+    ports:
+      - "6379:6379"
+    # Redis data is ephemeral (lost on restart)
+    # For production, add: volumes: ["redis_data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
+  # ==========================================================================
+  # SERVICE B - Worker (gRPC Server)
+  # ==========================================================================
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: image-processor-worker
+    ports:
+      - "50051:50051"
+    environment:
+      # Tell the worker where to find Redis
+      # Docker Compose creates a network where services can reach each other by name
+      - REDIS_HOST=redis
+    volumes:
+      # Mount results directory so Gateway can serve processed images
+      - ./results:/app/results
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================================================
+  # SERVICE A - Gateway (FastAPI REST API)
+  # ==========================================================================
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    container_name: image-processor-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      # Docker service discovery - use container names as hostnames
+      - REDIS_HOST=redis
+      - WORKER_HOST=worker
+    volumes:
+      # Mount results directory to serve processed images
+      - ./results:/app/results
+    depends_on:
+      - redis
+      - worker
+    restart: unless-stopped
+
+# Named volumes (optional, for persistent Redis data)
+# volumes:
+#   redis_data:

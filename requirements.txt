@@ -1,0 +1,19 @@
+# gRPC and Protocol Buffers
+# Must match the version used to generate the proto code!
+grpcio>=1.76.0
+grpcio-tools>=1.76.0
+protobuf>=6.31.1
+
+# FastAPI web framework
+fastapi>=0.109.0
+uvicorn>=0.27.0
+python-multipart>=0.0.6
+
+# Image processing
+Pillow>=10.2.0
+
+# Redis for job status
+redis>=5.0.1
+
+# Async file handling
+aiofiles>=23.2.1

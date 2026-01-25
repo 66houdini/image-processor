@@ -1,0 +1,45 @@
+// Protocol Buffer definition for Image Processing Service
+// This defines the CONTRACT between Service A (Gateway) and Service B (Worker)
+
+syntax = "proto3";
+
+package imageprocessor;
+
+// The image processing service definition
+service ImageProcessingService {
+    // Client streams image chunks, server returns single response
+    // This is "client-side streaming" in gRPC terminology
+    rpc ProcessImage(stream ImageChunk) returns (ProcessResponse);
+    
+    // Simple RPC to check if worker is alive
+    rpc HealthCheck(HealthRequest) returns (HealthResponse);
+}
+
+// A chunk of image data for streaming large files
+// Instead of sending entire file at once, we send small pieces
+message ImageChunk {
+    bytes data = 1;              // Raw binary data (up to 64KB per chunk)
+    string job_id = 2;           // Unique job identifier
+    string filename = 3;         // Original filename (e.g., "photo.jpg")
+    string mime_type = 4;        // File type (e.g., "image/jpeg")
+    int32 chunk_index = 5;       // Which chunk this is (0, 1, 2...)
+    int32 total_chunks = 6;      // Total number of chunks expected
+    bool is_last = 7;            // True if this is the final chunk
+}
+
+// Response after processing is complete
+message ProcessResponse {
+    bool success = 1;            // Did it work?
+    string job_id = 2;           // Same job_id from request
+    string result_url = 3;       // Path to download result (e.g., "/results/abc123.jpg")
+    string error_message = 4;    // Error details if success=false
+    int64 processing_time_ms = 5; // How long processing took
+}
+
+// Health check request (empty - just a ping)
+message HealthRequest {}
+
+// Health check response
+message HealthResponse {
+    string status = 1;           // "SERVING" or "NOT_SERVING"
+}

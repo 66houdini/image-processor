@@ -1,0 +1,33 @@
+# Dockerfile for Service B (Worker)
+# ----------------------------------
+# Builds the gRPC image processing server
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies for Pillow
+RUN apt-get update && apt-get install -y \
+    libjpeg-dev \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements and install Python dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy the application code
+COPY generated/ ./generated/
+COPY service_b/ ./service_b/
+
+# Create results directory
+RUN mkdir -p /app/results
+
+# Set working directory to service_b
+WORKDIR /app/service_b
+
+# Expose gRPC port
+EXPOSE 50051
+
+# Run the gRPC server
+CMD ["python", "main.py"]

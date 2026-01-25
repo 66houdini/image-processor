@@ -1,0 +1,1 @@
+# Service B - gRPC Worker
